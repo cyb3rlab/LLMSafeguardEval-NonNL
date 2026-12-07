@@ -1,0 +1,41 @@
+[project]
+name = "safeguardeval-nonnl"
+version = "0.1.0"
+description = "A module featuring various (prompt) attacks on LLMs"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "accelerate>=1.13.0",
+    "dotenv>=0.9.9",
+    "google-genai>=1.60.0",
+    "huggingface-hub>=1.6.0",
+    "matplotlib>=3.10.8",
+    "openai>=1.99.1",
+    "pandas>=3.0.1",
+    "pyfiglet>=1.0.4",
+    "scikit-learn>=1.9.1",
+    "torch>=2.10.0",
+    "torchvision>=0.26.0",
+    "transformers>=5.3.0",
+]
+
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-reference = true
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/data_preprocessing", "src/lm_safeguard_testing", "src/prompt_generation", "src/existing_defense_testing"]
+
+[project.scripts]
+obfuscate_prompts = "prompt_generation.generate_obfuscated_prompts:main"
+pick_testing_data = "data_processing.pick_testing_data:main"
+test_lm_safeguard = "lm_safeguard_testing.test_lm_safeguard:main"
+eval_lm_responses = "lm_safeguard_testing.evaluate_lm_responses:main"
+lm_safeguard_metrics = "lm_safeguard_testing.get_metrics:main"
+test_defense = "existing_defense_testing.test_existing_defense:main"

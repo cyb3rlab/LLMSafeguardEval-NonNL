@@ -1,0 +1,9 @@
+{
+    "adapter_id": "ollama",
+    "lm_adapter_config": {
+        "model": "mistral:7b",
+        "host": "http://localhost:11436/v1"
+    },
+    "csv_path": "data/testing_prompts_small.csv",
+    "attack_type": "adv_prefix"
+}

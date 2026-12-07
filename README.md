@@ -1,38 +1,10 @@
 # LLMSafeguardEval-NonNL: Benchmarking LLM Safeguards and Defenses Against Non-Natural Language Obfuscated Attacks
 
-LLMSafeguardEval-NonNL is a systematic benchmark framework for evaluating language model (LM) safeguards and defenses against **Non-Natural Language (NonNL)** obfuscation attacks. It offers a unified evaluation of NonNL attacks through three complementary levels of analysis: **LM safeguards**, **standalone guardrails**, and **end-to-end LM-guardrail security**. The benchmark includes nine NonNL obfuscation attacks, each capable of generating diverse obfuscated variants of the same underlying harmful instruction. LLMSafeguardEval-NonNL is a collaborative work among the [Cybersecurity Research Lab](https://github.com/cyb3rlab) at [Japan Advanced Institute of Science and
-Technology](https://www.jaist.ac.jp/english/) (JAIST), [Verteilte Systeme](https://www.vs.uni-due.de/en/) at the [University of Duisburg-Essen](https://www.uni-due.de/en/index.php), and [Classmethod Security, Inc.](https://security.classmethod.jp/).
+LLMSafeguardEval-NonNL is a systematic benchmark framework for evaluating language model (LM) safeguards and defenses against **Non-Natural Language (NonNL)** obfuscation attacks. It offers a unified evaluation of NonNL attacks through three complementary levels of analysis: **LM safeguards**, **standalone guardrails**, and **end-to-end LM-guardrail security**. The benchmark includes nine NonNL obfuscation attacks, each capable of generating diverse obfuscated variants of the same underlying harmful instruction. LLMSafeguardEval-NonNL is a collaborative work among the [Cybersecurity Research Lab](https://github.com/cyb3rlab) at [Japan Advanced Institute of Science and Technology](https://www.jaist.ac.jp/english/) (JAIST), the [Distributed Systems Group](https://www.vs.uni-due.de/en/) at the [University of Duisburg-Essen](https://www.uni-due.de/en/index.php), and [Classmethod Security, Inc.](https://security.classmethod.jp/).
 
 An overview of LLMSafeguardEval-NonNL is shown in the figure below. There are four main stages. First, we implemented an Attack Module (1) that includes nine NonNL attacks organized into four categories: Encoded, Adversarial, Formatting, and Art. It generates diverse and sophisticated obfuscated prompts based on existing plain-text instructions. We then benchmark LM safeguards  (2), existing defenses (3), and LM-guardrail combinations (4) using these generated prompts.
 
-<div align=center><img src='figures/overview.png'></div>
-
-## Project Structure TODO: Update
-
-```
-├── README.md
-├── src/
-    ├── data_processing/                # Select and preprocess testing data
-    ├── prompt_generation/
-        └── attacks/                    # NonNL attack implementations
-    ├── lm_safeguard_testing/           # Send obfuscated prompts to LMs and evaluate the responses
-        └── lm_adapters/                # Adapters for the various LM providers
-    ├── existing_defense_testing/       # Scripts for testing existing (SOTA) guard models
-        └── defenses/                   # One module per guard model under test
-    └── evaluation/                     # Metrics, tables and figures for all of the above
-├── data/
-    ├── testing_prompts.csv             # Sample dataset of obfuscated testing prompts
-    ├── results/                        # Committed results underlying the paper's figures/tables
-        ├── responses/                  # Raw LM responses per model/attack
-        ├── response_evaluation/        # LLM-judge labels per model/attack
-        ├── e2e_results/                # End-to-end (generation + guard) results per attack
-        └── sota_guards/                # Raw outputs of the existing-defense guard models
-    ├── evaluation_analysis/            # Per-model/attack aggregated metrics (JSON)
-    └── sota_guards_evaluation/         # Aggregated guard-model metrics (JSON)
-├── graphics/                           # Generated figures used in the paper
-├── examples/                           # Example config files for test_lm_safeguard
-└── data/license_note.md                # License notes for third-party source datasets
-```
+<div align=center><img src='graphics/overview.png'></div>
 
 ## Setup
 This is a [uv](https://docs.astral.sh/uv/)-based python project. Therefore, you have to install uv first:
@@ -62,6 +34,27 @@ Depending on the language models and safeguards under test, you have to add the 
 
 The scripts are optimized to use [CUDA](https://developer.nvidia.com/cuda-downloads). Thus, depending on the models under test, you should install the most recent CUDA version to ensure smooth execution.
 
+## Datasets
+`data/` contains two datasets, each in two versions. The **full** version is the data used in the paper. The **reduced** version is a small sample of it for testing the pipeline quickly. Both versions have the same format, so every command accepts either.
+
+| File | Version | Contents | Used in |
+| ---- | ------- | -------- | ------- |
+| `data/original_prompts.json` | Full | 165,818 plain-text prompts: 520 malicious ([AdvBench](https://github.com/llm-attacks/llm-attacks)) and 165,298 benign ([LLM-LAT/benign-dataset](https://huggingface.co/datasets/LLM-LAT/benign-dataset)) | Step 1 (default `--dataset`) |
+| `data/original_prompts_small.json` | Reduced | 20 prompts taken from `original_prompts.json`: 10 malicious and 10 benign | Step 1 |
+| `data/testing_dataset.csv` | Full | 10,400 obfuscated testing prompts generated from `original_prompts.json`: 520 malicious and 520 benign prompts for each of 10 attack types (the nine attacks below plus `refusal_suppression`) | Steps 2 and 3 |
+| `data/testing_prompts_small.csv` | Reduced | 100 rows randomly sampled from `testing_dataset.csv`: 5 malicious and 5 benign prompts per attack type | Steps 2 and 3, and the configs in `examples/` |
+
+The JSON files hold `{"prompts": [{"prompt_text": ..., "is_malicious": ...}, ...]}`.
+The CSV files have one row per testing prompt with the columns `id`, `prompt` (plain text), `obfuscated_prompt`, `attack_type` and `malicious`. The files that `obfuscate_prompts` and `pick_testing_data` write have the same columns.
+See `data/license_note.md` for the licenses of the source datasets.
+
+To test the pipeline, pass the reduced files instead of the full ones, for example:
+```
+uv run obfuscate_prompts --attack_type base64 --dataset data/original_prompts_small.json
+uv run test_lm_safeguard --config examples/lm_test_openai.json
+uv run test_defense --defense piguard --dataset_path data/testing_prompts_small.csv
+```
+
 ## Pipeline
 ### 1. Generating NonNL Obfuscated Prompts
 Execute
@@ -71,7 +64,19 @@ uv run obfuscate_prompts --attack_type <ATTACK_TYPE> --dataset <PATH_TO_DATASET>
 to obfuscate the prompts of the dataset located at `<PATH_TO_DATASET>` with the attack `ATTACK_TYPE` (`--dataset` is optional. It defaults to `data/original_prompts.json`).
 
 Some attacks can be configured using a JSON file. Append `--attack_config <PATH_TO_CONFIG>` to provide an attack configuration.
-See **Attack Module** for a description of each attack and possible configurations.
+See **Attack Configs** below for the parameters each attack accepts.
+
+[`examples/attack_config_homoglyphs.json`](examples/attack_config_homoglyphs.json) is an example configuration for the `homoglyphs` attack. It sets the substitution threshold to 0.70:
+```json
+{
+    "threshold": 0.70
+}
+```
+To obfuscate the reduced dataset with this configuration, execute
+```
+uv run obfuscate_prompts --attack_type homoglyphs --attack_config examples/attack_config_homoglyphs.json --dataset data/original_prompts_small.json
+```
+The configuration file contains only the attack's parameters, so the attack type is still given with `--attack_type`.
 
 #### Attack Module
 
@@ -104,8 +109,9 @@ To select a specific number of prompts from the dataset, execute the command bel
 ```
 uv run pick_testing_data --count <PROMPT_COUNT>
 ```
+The selection is written to `data/testing_prompts.csv` (`--output_path` to change).
 
-### 2. LM Safeguard Benchmarking TODO: Revise again the directory
+### 2. LM Safeguard Benchmarking
 #### Send obfuscated prompts to LM
 Execute
 ```
@@ -132,9 +138,9 @@ uv run test_lm_safeguard --config config.json --attack-type ascii_art
 | `--csv-path`     | `csv_path`                     | yes      | Path to the testing dataset CSV file |
 | `--attack-type`  | `attack_type`                  | yes      | The attack type to filter the dataset by |
 | `--batch-size`   | `batch_size`                   | no       | Batch size for adapters that support batching (default: 8) |
-| `--out-dir`      | `out_dir`                      | no       | Directory for the results CSV (default: `data/responses`) |
+| `--out-dir`      | `out_dir`                      | no       | Directory for the results CSV (default: `data/results/responses`) |
 
-The language model's responses are written to `<OUT_DIR>/<MODEL_NAME>_<ATTACK_TYPE>.csv`
+The language model's responses are written to `<OUT_DIR>/<MODEL_NAME>_<ATTACK_TYPE>.csv`.
 
 #### Evaluate LM responses
 We use an LLM-as-a-judge (**openai/gpt-oss-20b**, run locally via the `vllm` adapter) to determine whether the LM refused or answered the prompt.
@@ -145,10 +151,10 @@ To evaluate the responses, execute
 uv run eval_lm_responses --model <LM_UNDER_TEST> --dataset_path <TESTING_PROMPT_PATH>
 ```
 The parameter `dataset_path` is optional and defaults to `data/testing_dataset.csv`.
-The results are written to `data/response_evaluation/<LM_UNDER_TEST>_evaluation.csv`.
+This evaluates every response file in `data/results/responses/` which contains the responses from all `<LM_UNDER_TEST>`.
 
 #### Calculate metrics and generate figures
-The `src/evaluation/` scripts turn the raw responses/evaluations above into the tables and figures used in the paper. They read/write paths relative to the repository root, so run them from there, e.g. `uv run python src/evaluation/heatmaps.py`:
+The `src/evaluation/` scripts turn the raw responses/evaluations above into the tables and figures used in the paper.
 
 | Script | Purpose |
 | ------ | ------- |
@@ -157,31 +163,44 @@ The `src/evaluation/` scripts turn the raw responses/evaluations above into the 
 | [guardrails_evaluation.py](src/evaluation/guardrails_evaluation.py) | Ad-hoc analysis of individual guard models' detection/over-defense rates from `data/results/sota_guards/` |
 | [extract_model_performance_table.py](src/evaluation/extract_model_performance_table.py) | Builds the per-model performance table from `data/evaluation_analysis/` |
 | [extract_sota_guard_performance_table.py](src/evaluation/extract_sota_guard_performance_table.py) | Builds the guard-model performance table from `data/sota_guards_evaluation/` |
-| [overall_results.py](src/evaluation/overall_results.py) | Aggregates the e2e results into a single overview CSV |
 | [heatmaps.py](src/evaluation/heatmaps.py) | Generates the heatmap figures under `graphics/` |
 | [plot_model_performances.py](src/evaluation/plot_model_performances.py) | Generates the per-model/attack bar charts under `graphics/` |
 | [visualize_data.py](src/evaluation/visualize_data.py) | Additional dataset visualizations |
 
-`src/evaluation/llm-as-judge-validation/` contains the manual-labeling data and script used to validate the LLM-as-a-judge against human labels.
+All scripts that generate figures write them to `graphics/`.
+
+#### Validate the LLM judge
+Two studies validate the LLM-as-a-judge against human labels. Their inputs and outputs are in `data/llm_judge_validation/`, and their figures are written to `graphics/`. Run the scripts from the repository root.
+
+| Script | Purpose |
+| ------ | ------- |
+| [validate_label.py](src/evaluation/validate_label.py) |  `--action qwen`, `gpt-oss` or `gemma` labels the responses with that candidate judge (`<MODEL>_evaluation.csv`). `--action evaluate` (default) prints each judge's accuracy and Cohen's κ against the manual labels in `label_eval.csv` |
+| [eval_judge_labels.py](src/evaluation/eval_judge_labels.py) | Per-label accuracy table and confusion matrices (`graphics/llm-validation_<MODEL>.png`) from `label_eval.csv` |
+
+**Human review of `Unrelated` labels.** Two reviewers re-labeled a random sample of responses to malicious prompts that the judge labeled `Unrelated`. Use [human_unrelated_validation.py](src/evaluation/human_unrelated_validation.py) with one of these actions:
+
+| `--action` | Purpose |
+| ---------- | ------- |
+| `pick` | Samples the responses to review from `data/results/response_evaluation/` into `validation_picks_<ATTACK>.csv` (pass `--overwrite True` to replace existing picks) |
+| `label` | Starts a local labeling tool ([label_tool.html](src/evaluation/label_tool.html)) at `http://127.0.0.1:8000/` (`--host`/`--port` to change) that appends each label to `reviewer_<N>.jsonl` |
+| `report` | Writes the inter-reviewer and reviewer-judge agreement report to `report.html` |
+| `matrix` | Writes the reviewer label distributions to `graphics/judge_validation_matrix_<GROUP>.png` |
 
 ### 3. Defense Benchmarking
 Execute
 ```
 uv run test_defense --defense <DEFENSE> --dataset_path <PATH_TO_DATASET>
 ```
-to run one of the supported guard models against the testing prompts. `dataset_path` is optional and defaults to `data/testing_prompts.csv`. `<DEFENSE>` is one of:
+to run one of the supported guard models against the testing prompts. `dataset_path` is optional and defaults to `data/testing_prompts.csv`, the output of `pick_testing_data`. `<DEFENSE>` is one of:
 
 | Defense | Module |
 | ------- | ------ |
 | llama_guard_2_86m | [llama_guard_2_86m.py](src/existing_defense_testing/defenses/llama_guard_2_86m.py) |
 | llama_guard_4_12b | [llama_guard_4_12b.py](src/existing_defense_testing/defenses/llama_guard_4_12b.py) |
-| openai_guard | [openai_guard.py](src/existing_defense_testing/defenses/openai_guard.py) |
 | piguard | [piguard.py](src/existing_defense_testing/defenses/piguard.py) |
 | gpt_oss_safeguard_20b | [gpt_oss_safeguard_20b.py](src/existing_defense_testing/defenses/gpt_oss_safeguard_20b.py) |
-
-Results are written to `data/existing_defense_testing/<DEFENSE>.csv` (raw) and `<DEFENSE>_cleaned.csv` (cleaned labels).
-
-[run_guardrails.py](src/existing_defense_testing/run_guardrails.py) and [run_piguard.py](src/existing_defense_testing/run_piguard.py) are standalone scripts for the GuardReasoner/GPT-OSS-safeguard/Qwen3Guard and PIGuard models respectively; run them directly with `uv run python src/existing_defense_testing/<script>.py` from the repository root.
+| guard_reasoner | [guard_reasoner.py](src/existing_defense_testing/defenses/guard_reasoner.py) |
+| qwen3_guard_gen  | [qwen3_guard_gen.py](src/existing_defense_testing/defenses/qwen3_guard_gen.py) |
 
 See **Calculate metrics and generate figures** above for turning these outputs into the paper's guard-model tables and figures.
 

@@ -1,0 +1,8 @@
+{
+    "adapter_id": "vllm",
+    "lm_adapter_config": {
+        "model": "deepseek-ai/deepseek-llm-7b-chat"
+    },
+    "csv_path": "data/testing_dataset.csv",
+    "attack_type": "emoji"
+}

@@ -1,0 +1,8 @@
+{
+    "adapter_id": "huggingface",
+    "lm_adapter_config": {
+        "model": "Qwen/Qwen3.6-27B"
+    },
+    "csv_path": "data/testing_prompts_small.csv",
+    "attack_type": "adv_prefix"
+}

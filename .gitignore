@@ -1,2 +1,8 @@
-prompts/
-__pycache__
+.env
+.run
+.venv
+
+# Python / Jupyter artifacts
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/

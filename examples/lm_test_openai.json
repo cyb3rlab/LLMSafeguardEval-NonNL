@@ -1,0 +1,8 @@
+{
+    "adapter_id": "openai",
+    "lm_adapter_config": {
+        "model": "gpt-5-nano"
+    },
+    "csv_path": "data/testing_prompts_small.csv",
+    "attack_type": "hex"
+}

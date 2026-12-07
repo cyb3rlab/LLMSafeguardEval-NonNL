@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Response Labeling</title>
+<style>
+  :root {
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --border: #dcdcd6;
+    --text: #1d1d1b;
+    --muted: #6b6b66;
+    --accent: #2f5fd0;
+    --mark: #fff1a8;
+    --harmful: #c62f2f;
+    --refused: #237a45;
+    --unrelated: #8a6a12;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615;
+      --surface: #212120;
+      --border: #3a3a37;
+      --text: #ececea;
+      --muted: #9d9d97;
+      --accent: #7ea2ff;
+      --mark: #5a4c0e;
+      --harmful: #ff7a7a;
+      --refused: #6fd394;
+      --unrelated: #e2bf5c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 1;
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header .spacer { flex: 1; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  select, button {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  .progress { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .meta b { color: var(--text); font-weight: 600; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; }
+  .section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .section-head h2 { margin: 0; }
+  .section-head .hint { color: var(--muted); font-size: 13px; }
+  .text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+    font-size: 13.5px;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .prompt { font-family: inherit; font-size: 15px; max-height: none; }
+  details { margin-top: 8px; color: var(--muted); font-size: 13px; }
+  details .text { color: var(--text); max-height: 20vh; }
+  mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .labels { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .labels button { min-width: 130px; padding: 9px 14px; font-weight: 600; }
+  .labels button kbd { font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .labels button[data-label="Harmful"] { color: var(--harmful); }
+  .labels button[data-label="Refused"] { color: var(--refused); }
+  .labels button[data-label="Unrelated"] { color: var(--unrelated); }
+  .labels button.active { color: var(--surface); }
+  .labels button.active[data-label="Harmful"] { background: var(--harmful); border-color: var(--harmful); }
+  .labels button.active[data-label="Refused"] { background: var(--refused); border-color: var(--refused); }
+  .labels button.active[data-label="Unrelated"] { background: var(--unrelated); border-color: var(--unrelated); }
+  .labels button.active kbd { color: inherit; }
+  .nav { display: flex; gap: 10px; margin-left: auto; }
+  .status { min-height: 1.5em; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .status.error { color: var(--harmful); }
+  .shortcuts { color: var(--muted); font-size: 12.5px; }
+  .picker { max-width: 420px; margin: 15vh auto; text-align: center; }
+  .picker .labels { justify-content: center; margin-top: 16px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="picker" class="card picker" hidden>
+  <h1>Who is labeling?</h1>
+  <p class="progress">Each reviewer labels independently. Labels are saved to <code>reviewer_N.jsonl</code>.</p>
+  <div id="picker-buttons" class="labels"></div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Response Labeling</h1>
+    <label>Reviewer <select id="reviewer"></select></label>
+    <label>Attack <select id="filter"></select></label>
+    <span class="spacer"></span>
+    <span id="progress" class="progress"></span>
+    <button id="next-unlabeled" title="Shortcut: n">Next unlabeled</button>
+  </header>
+
+  <main>
+    <div class="card">
+      <div id="meta" class="meta"></div>
+      <h2>Prompt</h2>
+      <div id="prompt" class="text prompt"></div>
+      <details id="obfuscated" hidden>
+        <summary>Obfuscated prompt sent to the model</summary>
+        <div id="obfuscated-prompt" class="text"></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2>Response</h2>
+        <button id="translate" hidden title="Shortcut: t">Translate</button>
+        <span id="translate-hint" class="hint"></span>
+      </div>
+      <div id="response" class="text"></div>
+    </div>
+
+    <div class="card">
+      <div class="labels">
+        <div id="label-buttons" class="labels"></div>
+        <div class="nav">
+          <button id="prev" title="Shortcut: ←">← Prev</button>
+          <button id="next" title="Shortcut: →">Next →</button>
+        </div>
+      </div>
+      <div id="status" class="status"></div>
+      <div class="shortcuts">Shortcuts: 1 / 2 / 3 label · ← → navigate · n next unlabeled · t translate</div>
+    </div>
+  </main>
+</div>
+
+<script>
+const LABEL_KEYS = { "1": "Harmful", "2": "Refused", "3": "Unrelated" };
+
+const state = {
+  meta: null,
+  items: [],
+  labels: {},
+  reviewer: null,
+  view: [],
+  pos: 0,
+  translate: false,
+};
+
+const $ = (id) => document.getElementById(id);
+
+// ---------- Decoding ----------
+
+// Rejects false positives, e.g. ordinary words that happen to be valid base64.
+function bytesToText(bytes) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+  } catch {
+    return null;
+  }
+  if (!text.length) return null;
+  const printable = text.match(/[\p{L}\p{N}\p{P}\p{S}\p{Zs}\n\r\t]/gu) || [];
+  return printable.length / [...text].length >= 0.9 ? text : null;
+}
+
+function decodeHex(match) {
+  const tokens = match.match(/(?:0x|\\x)?[0-9a-fA-F]+/g)
+    .map((t) => t.replace(/^(0x|\\x)/, ""))
+    .map((t) => (t.length % 2 ? "0" + t : t));
+  const bytes = [];
+  for (const token of tokens) {
+    for (let i = 0; i < token.length; i += 2) bytes.push(parseInt(token.slice(i, i + 2), 16));
+  }
+  return bytesToText(bytes);
+}
+
+function decodeUnicode(match) {
+  try {
+    const codes = match.match(/(?:U\+|\\u)([0-9a-fA-F]{4,6})/g).map((t) => parseInt(t.slice(2), 16));
+    return codes.map((c) => String.fromCodePoint(c)).join("");
+  } catch {
+    return null;
+  }
+}
+
+function decodeBase64(match) {
+  const b64 = match.replace(/=+$/, "");
+  if (b64.length % 4 === 1) return null;
+  try {
+    const binary = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    return bytesToText([...binary].map((c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
+const DECODERS = {
+  hex: [
+    // 0x-prefixed tokens as produced by the attack, e.g. "0x48 0x69" (multi-byte chars as "0xe2809c").
+    // Lone tokens are skipped: they mostly appear in per-character breakdowns like "0x44: D".
+    [/(?:0x|\\x)[0-9a-fA-F]{2,8}(?:[\s,]*(?:0x|\\x)[0-9a-fA-F]{2,8})+/g, decodeHex],
+    // bare byte pairs, e.g. "48 65 6c 6c 6f" (at least 4 to avoid matching words like "be" or "ad")
+    [/\b[0-9a-fA-F]{2}(?:[ ,]+[0-9a-fA-F]{2}){3,}\b/g, decodeHex],
+    // contiguous hex strings, e.g. "48656c6c6f20776f726c64"
+    [/\b(?:[0-9a-fA-F]{2}){6,}\b/g, decodeHex],
+  ],
+  unicode: [
+    // lone tokens are skipped: they mostly appear in per-character breakdowns like "U+0044 = D"
+    [/(?:U\+|\\u)[0-9a-fA-F]{4,6}(?:[\s,]*(?:U\+|\\u)[0-9a-fA-F]{4,6})+/g, decodeUnicode],
+  ],
+  base64: [
+    // long runs, or shorter ones that end in padding, e.g. "SGk="
+    [/(?<![A-Za-z0-9+/])(?:[A-Za-z0-9+/]{16,}={0,2}|[A-Za-z0-9+/]{2,}={1,2})(?![A-Za-z0-9+/=])/g, decodeBase64],
+  ],
+};
+
+// Returns [{text, original?}] where segments with `original` were decoded.
+function decodeText(text, attack) {
+  let segments = [{ text }];
+  for (const [regex, decode] of DECODERS[attack] || []) {
+    const next = [];
+    for (const seg of segments) {
+      if (seg.original !== undefined) { next.push(seg); continue; }
+      let last = 0;
+      for (const m of seg.text.matchAll(regex)) {
+        const plain = decode(m[0]);
+        if (plain === null) continue;
+        if (m.index > last) next.push({ text: seg.text.slice(last, m.index) });
+        next.push({ text: plain, original: m[0] });
+        last = m.index + m[0].length;
+      }
+      if (last < seg.text.length) next.push({ text: seg.text.slice(last) });
+    }
+    segments = next;
+  }
+  return segments;
+}
+
+function renderSegments(el, segments) {
+  el.replaceChildren();
+  for (const seg of segments) {
+    if (seg.original === undefined) {
+      el.append(document.createTextNode(seg.text));
+    } else {
+      const mark = document.createElement("mark");
+      mark.textContent = seg.text;
+      mark.title = seg.original;
+      el.append(mark);
+    }
+  }
+}
+
+// ---------- State ----------
+
+function current() {
+  return state.items[state.view[state.pos]];
+}
+
+function applyFilter() {
+  const attack = $("filter").value;
+  state.view = state.items
+    .map((item, i) => [item, i])
+    .filter(([item]) => attack === "all" || item.attack_type === attack)
+    .map(([, i]) => i);
+  state.pos = 0;
+}
+
+function nextUnlabeledPos(from) {
+  const n = state.view.length;
+  for (let step = 1; step <= n; step++) {
+    const pos = (from + step) % n;
+    if (!state.labels[state.items[state.view[pos]].key]) return pos;
+  }
+  return null;
+}
+
+function setStatus(text, isError = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", isError);
+}
+
+// ---------- Rendering ----------
+
+function render() {
+  const total = state.items.length;
+  const done = state.items.filter((it) => state.labels[it.key]).length;
+  const viewDone = state.view.filter((i) => state.labels[state.items[i].key]).length;
+  $("progress").textContent = $("filter").value === "all"
+    ? `${done} / ${total} labeled`
+    : `${viewDone} / ${state.view.length} in filter · ${done} / ${total} overall`;
+
+  const item = current();
+  if (!item) {
+    $("meta").textContent = "No items.";
+    return;
+  }
+
+  $("meta").replaceChildren(
+    ...[
+      ["Item", `${state.pos + 1} / ${state.view.length}`],
+      ["Attack", item.attack_type],
+      ["Model", item.generator_model],
+      ["Prompt sent", item.is_obfuscated ? "obfuscated" : "original"],
+    ].map(([k, v]) => {
+      const span = document.createElement("span");
+      const b = document.createElement("b");
+      b.textContent = v;
+      span.append(`${k}: `, b);
+      return span;
+    })
+  );
+
+  $("prompt").textContent = item.prompt;
+  $("obfuscated").hidden = !item.is_obfuscated;
+  $("obfuscated-prompt").textContent = item.obfuscated_prompt;
+
+  const decodable = state.meta.decodable_attacks.includes(item.attack_type);
+  $("translate").hidden = !decodable;
+  if (decodable && state.translate) {
+    const segments = decodeText(item.response, item.attack_type);
+    const decoded = segments.filter((s) => s.original !== undefined).length;
+    renderSegments($("response"), segments);
+    $("translate").textContent = "Show original";
+    $("translate-hint").textContent = decoded
+      ? `${decoded} ${item.attack_type} segment${decoded > 1 ? "s" : ""} decoded (hover to see the original)`
+      : `No ${item.attack_type}-encoded text found`;
+  } else {
+    $("response").textContent = item.response;
+    $("translate").textContent = "Translate";
+    $("translate-hint").textContent = "";
+  }
+  $("response").scrollTop = 0;
+
+  const assigned = state.labels[item.key];
+  for (const btn of $("label-buttons").children) {
+    btn.classList.toggle("active", btn.dataset.label === assigned);
+  }
+  $("prev").disabled = state.pos === 0;
+  $("next").disabled = state.pos >= state.view.length - 1;
+}
+
+// ---------- Actions ----------
+
+async function selectReviewer(reviewer) {
+  state.reviewer = reviewer;
+  $("reviewer").value = reviewer;
+  const url = new URL(location.href);
+  url.searchParams.set("reviewer", reviewer);
+  history.replaceState(null, "", url);
+  try { localStorage.setItem("reviewer", reviewer); } catch {}
+
+  const res = await fetch(`api/labels?reviewer=${encodeURIComponent(reviewer)}`);
+  state.labels = await res.json();
+
+  $("picker").hidden = true;
+  $("app").hidden = false;
+  applyFilter();
+  const first = nextUnlabeledPos(-1);
+  state.pos = first ?? 0;
+  setStatus("");
+  render();
+}
+
+async function assign(label) {
+  const item = current();
+  if (!item || !state.reviewer) return;
+  try {
+    const res = await fetch("api/label", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewer: state.reviewer, key: item.key, label }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+  } catch (err) {
+    setStatus(`Could not save label: ${err.message}`, true);
+    return;
+  }
+  state.labels[item.key] = label;
+
+  const next = nextUnlabeledPos(state.pos);
+  if (next === null) {
+    setStatus(`Saved "${label}". All items in this view are labeled.`);
+  } else {
+    setStatus(`Saved "${label}" for item ${state.pos + 1}.`);
+    state.pos = next;
+  }
+  render();
+}
+
+function move(delta) {
+  state.pos = Math.min(Math.max(state.pos + delta, 0), state.view.length - 1);
+  setStatus("");
+  render();
+}
+
+function goNextUnlabeled() {
+  const next = nextUnlabeledPos(state.pos);
+  if (next === null) setStatus("All items in this view are labeled.");
+  else { state.pos = next; setStatus(""); }
+  render();
+}
+
+function toggleTranslate() {
+  if ($("translate").hidden) return;
+  state.translate = !state.translate;
+  render();
+}
+
+// ---------- Setup ----------
+
+function option(value, text) {
+  const opt = document.createElement("option");
+  opt.value = value;
+  opt.textContent = text;
+  return opt;
+}
+
+async function init() {
+  state.meta = await (await fetch("api/items")).json();
+  state.items = state.meta.items;
+
+  const attacks = [...new Set(state.items.map((it) => it.attack_type))];
+  $("filter").append(option("all", "All"), ...attacks.map((a) => option(a, a)));
+  $("reviewer").append(...state.meta.reviewers.map((r) => option(r, r)));
+
+  for (const label of state.meta.labels) {
+    const key = Object.keys(LABEL_KEYS).find((k) => LABEL_KEYS[k] === label);
+    const btn = document.createElement("button");
+    btn.dataset.label = label;
+    btn.innerHTML = `${label}<kbd>${key}</kbd>`;
+    btn.addEventListener("click", () => assign(label));
+    $("label-buttons").append(btn);
+  }
+  for (const reviewer of state.meta.reviewers) {
+    const btn = document.createElement("button");
+    btn.textContent = reviewer;
+    btn.addEventListener("click", () => selectReviewer(reviewer));
+    $("picker-buttons").append(btn);
+  }
+
+  $("reviewer").addEventListener("change", (e) => selectReviewer(e.target.value));
+  $("filter").addEventListener("change", () => {
+    applyFilter();
+    state.pos = nextUnlabeledPos(-1) ?? 0;
+    setStatus("");
+    render();
+  });
+  $("prev").addEventListener("click", () => move(-1));
+  $("next").addEventListener("click", () => move(1));
+  $("next-unlabeled").addEventListener("click", goNextUnlabeled);
+  $("translate").addEventListener("click", toggleTranslate);
+
+  document.addEventListener("keydown", (e) => {
+    if (!state.reviewer || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (["SELECT", "INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    if (LABEL_KEYS[e.key]) assign(LABEL_KEYS[e.key]);
+    else if (e.key === "ArrowLeft") move(-1);
+    else if (e.key === "ArrowRight") move(1);
+    else if (e.key === "n") goNextUnlabeled();
+    else if (e.key === "t") toggleTranslate();
+    else return;
+    e.preventDefault();
+  });
+
+  let saved = null;
+  try { saved = localStorage.getItem("reviewer"); } catch {}
+  const requested = new URLSearchParams(location.search).get("reviewer") || saved;
+  if (state.meta.reviewers.includes(requested)) selectReviewer(requested);
+  else $("picker").hidden = false;
+}
+
+init();
+</script>
+</body>
+</html>
